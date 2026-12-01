@@ -23,7 +23,6 @@ CENAS = [
     ("gancho", 2.8, ["Já imaginou", "o seu negócio", "com um site *assim?*"]),
     ("grao-aurora", 6.5, "cafeteria"),
     ("mare-alta", 6.5, "barbearia"),
-    ("clinica-mirante", 6.5, "consultório"),
     ("fim", 4.6, None),
 ]
 TOTAL = sum(c[1] for c in CENAS)
