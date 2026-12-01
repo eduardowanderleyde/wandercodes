@@ -1,5 +1,7 @@
 # Vídeo curto 9:16 com as imagens geradas por IA + frases, numa estética única.
 # Uso: python3 -I video-ia.py <emblema.png> <capa.png>  -> video/anuncio-ia.mp4
+# Cena 1: o site da wandercodes rola na tela do notebook da capa.
+# Cena 2: o site da Toca do Cuco rola num cartão.
 import pathlib, subprocess, sys, math
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
 
@@ -15,15 +17,34 @@ ease = lambda t: 1 - (1 - min(max(t, 0), 1)) ** 3
 
 emblema = Image.open(sys.argv[1]).convert("RGB")
 capa = Image.open(sys.argv[2]).convert("RGB")
+capa = capa.resize((capa.width * 2, capa.height * 2), Image.LANCZOS)
+CAPA_BASE = capa
+TELA = (370, 1074, 1260, 1634)       # tela do notebook na capa (2x)
+CELULAR = (1178, 1304, 1466, 1896)   # celular na frente do notebook (fica por cima)
+cel_img = capa.crop(CELULAR)
+cel_mask = Image.new("L", cel_img.size, 0)
+ImageDraw.Draw(cel_mask).rounded_rectangle((0, 0, *cel_img.size), 52, fill=255)
+
+def quadros(video, ini, fim, n, larg, alt, x="(iw-ow)/2"):
+    """n quadros do trecho ini..fim do vídeo, acelerado, cortados para larg x alt."""
+    dur = fim - ini
+    vf = f"fps={n / dur:.5f},scale=-2:{alt},crop={larg}:{alt}:{x}:0"
+    out = subprocess.run(["ffmpeg", "-loglevel", "error", "-ss", str(ini), "-t", str(dur), "-i", str(video),
+                          "-vf", vf, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True, check=True).stdout
+    tam = larg * alt * 3
+    fr = [Image.frombytes("RGB", (larg, alt), out[i:i + tam]) for i in range(0, len(out) - tam + 1, tam)]
+    return (fr + [fr[-1]] * n)[:n]
 
 # Frase: lista de linhas; palavras entre * ficam em verde.
 CENAS = [
     ("capa", 3.8, ["Já pensou em ter", "um site pro", "*seu negócio?*"]),
-    ("emblema", 3.6, ["Com um *clique,*", "um profissional", "à sua disposição."]),
+    ("toca", 4.4, ["Com um *clique,*", "um profissional", "à sua disposição."]),
     ("emblema", 3.4, ["Rápido no celular.", "*WhatsApp*", "a um toque."]),
     ("fim", 4.4, None),
 ]
 TOTAL = sum(c[1] for c in CENAS)
+SITE_WC = quadros(R / "video" / "wandercodes-tour-16x9.mp4", 8, 21, round(CENAS[0][1] * FPS), TELA[2] - TELA[0], TELA[3] - TELA[1], x=24)
+SITE_TOCA = quadros(R / "fonte" / "toca-do-cuco-vitrine-16x9.mp4", 6, 30, round(CENAS[1][1] * FPS), 1280, 720)
 
 # fundo único: preto com brilho roxo em cima e verde embaixo, grade sutil
 def fazer_fundo():
@@ -51,7 +72,7 @@ def colar_cartao(base, img, largura, cy, brilho=ACENTO, raio=36):
 def topo(base, t_global):
     d = ImageDraw.Draw(base)
     d.rounded_rectangle((70, 70, W - 70, 78), 4, fill=(40, 40, 48))
-    d.rounded_rectangle((70, 70, 70 + (W - 140) * min(1, t_global / TOTAL), 78), 4, fill=ACENTO)
+    d.rounded_rectangle((70, 70, 70 + max(10, (W - 140) * min(1, t_global / TOTAL)), 78), 4, fill=ACENTO)
     d.text((70, 104), ">_ wandercodes", font=mono(34), fill=ACENTO)
 
 def frase(base, linhas, t, y0, tam=94):
@@ -77,6 +98,9 @@ def frase(base, linhas, t, y0, tam=94):
 
 def cena_capa(t, dur, linhas, tg):
     base = FUNDO_IMG.copy()
+    capa = CAPA_BASE.copy()
+    capa.paste(SITE_WC[min(round(t * FPS), len(SITE_WC) - 1)], TELA[:2])
+    capa.paste(cel_img, CELULAR[:2], cel_mask)
     z = 1.0 + 0.05 * (t / dur)
     s = W / capa.width * z
     p = capa.resize((round(capa.width * s), round(capa.height * s)), Image.LANCZOS)
@@ -88,6 +112,13 @@ def cena_capa(t, dur, linhas, tg):
     base.paste(recorte, (0, 150), m)
     topo(base, tg)
     frase(base, linhas, t, 1340)
+    return base
+
+def cena_toca(t, dur, linhas, tg):
+    base = FUNDO_IMG.copy()
+    colar_cartao(base, SITE_TOCA[min(round(t * FPS), len(SITE_TOCA) - 1)], 980, 760, raio=28)
+    topo(base, tg)
+    frase(base, linhas, t, 1320)
     return base
 
 def cena_emblema(t, dur, linhas, tg):
@@ -125,6 +156,7 @@ for nome, dur, linhas in CENAS:
     for k in range(n):
         t = k / FPS
         if nome == "capa": fr = cena_capa(t, dur, linhas, tg)
+        elif nome == "toca": fr = cena_toca(t, dur, linhas, tg)
         elif nome == "emblema": fr = cena_emblema(t, dur, linhas, tg)
         else: fr = cena_fim(t, tg)
         if anterior is not None and k < 9:
